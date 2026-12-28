@@ -1,0 +1,111 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build & Publish Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 37.0 packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare debug signing keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          else
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Copy APK with friendly filename
+        run: cp app/build/outputs/apk/debug/app-debug.apk wardrobe-os-debug.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wardrobe-os-debug-apk
+          path: wardrobe-os-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish rolling Latest APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-apk"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES=$(cat <<EOF
+          Latest Android debug APK for **Wardrobe OS** built from commit \`${SHORT_SHA}\` (\`${GITHUB_REF_NAME}\`).
+
+          ### Install on your Android phone
+          1. Tap **wardrobe-os-debug.apk** under **Assets** below.
+          2. Once downloaded, open the file.
+          3. If prompted, allow installs from your browser or Files app, then tap **Install**.
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" wardrobe-os-debug.apk --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" wardrobe-os-debug.apk \
+              --title "Wardrobe OS — Latest Android APK" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
+
+      - name: Write phone download summary
+        run: |
+          {
+            echo "## Wardrobe OS APK Ready"
+            echo ""
+            echo "Direct phone download (no zip extraction needed):"
+            echo "- **Release page:** https://github.com/${{ github.repository }}/releases/tag/latest-apk"
+            echo "- **Direct APK link:** https://github.com/${{ github.repository }}/releases/download/latest-apk/wardrobe-os-debug.apk"
+            echo ""
+            echo "The APK is also available as a **zipped artifact** under this workflow run (\`wardrobe-os-debug-apk\`) for 30 days."
+          } >> "$GITHUB_STEP_SUMMARY"
