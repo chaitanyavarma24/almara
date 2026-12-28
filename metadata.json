@@ -1,0 +1,6 @@
+{
+  "name": "Wardrobe OS",
+  "description": "Personal wardrobe lifecycle manager with offline-first Room storage, laundry tracking, outfit studio, calendar reservations, optional Google cloud sync, and Gemini AI Stylist.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

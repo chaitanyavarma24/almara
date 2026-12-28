@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Wardrobe OS</string>
+    <string name="brand_wordmark">WARDROBE OS</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_closet">Closet</string>
+    <string name="tab_outfit">Outfits</string>
+    <string name="tab_laundry">Laundry</string>
+    <string name="tab_calendar">Calendar</string>
+    <string name="empty_closet_title">Your digital closet is ready</string>
+    <string name="empty_closet_subtitle">Add garments with camera, gallery, URL, or manual entry for essentials.</string>
+    <string name="action_quick_add">Quick Add</string>
+    <string name="action_add_item">Add Garment</string>
+    <string name="action_create_outfit">Create Outfit</string>
+    <string name="action_ai_stylist">AI Stylist</string>
+    <string name="action_manage_laundry">Laundry</string>
+    <string name="action_insights">Insights</string>
+    <string name="action_settings">Settings</string>
+    <string name="notification_channel_name">Wardrobe OS Reminders</string>
+    <string name="notification_channel_desc">Reminders for planned outfits, upcoming events, and laundry care cycles.</string>
+    <string name="storage_not_provisioned_notice">Private local storage is active. Firebase Storage is not provisioned in this environment; enable it in the Firebase Console if you want cross-device photo backup.</string>
+</resources>

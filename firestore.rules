@@ -1,0 +1,199 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestampBound(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        isValidTimestampBound(data.createdAt) &&
+        isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidClothingItem(data, userId) {
+      return data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.categoryGroup is string && data.categoryGroup.size() >= 1 && data.categoryGroup.size() <= 30 &&
+        data.subcategory is string && data.subcategory.size() >= 1 && data.subcategory.size() <= 60 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 999 &&
+        data.status in [
+          'AVAILABLE', 'RESERVED', 'WORN', 'LAUNDRY_BASKET', 'WASHING',
+          'DRYING', 'IRONING', 'READY_TO_STORE', 'DAMAGED', 'ARCHIVED'
+        ] &&
+        (!('color' in data) || (data.color is string && data.color.size() <= 40)) &&
+        (!('brand' in data) || (data.brand is string && data.brand.size() <= 60)) &&
+        (!('size' in data) || (data.size is string && data.size.size() <= 30)) &&
+        (!('fabric' in data) || (data.fabric is string && data.fabric.size() <= 60)) &&
+        (!('price' in data) || data.price == null || (data.price is number && data.price >= 0)) &&
+        (!('formality' in data) || (data.formality is string && data.formality.size() <= 30)) &&
+        (!('storageLocation' in data) || (data.storageLocation is string && data.storageLocation.size() <= 80)) &&
+        (!('wearCount' in data) || (data.wearCount is int && data.wearCount >= 0)) &&
+        (!('laundryCount' in data) || (data.laundryCount is int && data.laundryCount >= 0)) &&
+        (!('favorite' in data) || data.favorite is bool) &&
+        (!('archived' in data) || data.archived is bool) &&
+        (!('careInstructions' in data) || (data.careInstructions is string && data.careInstructions.size() <= 240)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('updatedAtMillis' in data) || data.updatedAtMillis is int) &&
+        isValidTimestampBound(data.createdAt) &&
+        isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidOutfit(data, userId) {
+      return data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.occasion is string && data.occasion.size() <= 50 &&
+        (!('formality' in data) || (data.formality is string && data.formality.size() <= 30)) &&
+        (!('tagsCsv' in data) || (data.tagsCsv is string && data.tagsCsv.size() <= 200)) &&
+        (!('favorite' in data) || data.favorite is bool) &&
+        (!('wearCount' in data) || (data.wearCount is int && data.wearCount >= 0)) &&
+        (!('itemIds' in data) || (data.itemIds is list && data.itemIds.size() <= 20 && (data.itemIds.size() == 0 || data.itemIds[0] is string))) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        (!('updatedAtMillis' in data) || data.updatedAtMillis is int) &&
+        isValidTimestampBound(data.createdAt) &&
+        isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidCalendarEvent(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.dateEpochDay is int &&
+        (!('timeLabel' in data) || (data.timeLabel is string && data.timeLabel.size() <= 30)) &&
+        (!('occasion' in data) || (data.occasion is string && data.occasion.size() <= 50)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        (!('updatedAtMillis' in data) || data.updatedAtMillis is int) &&
+        isValidTimestampBound(data.createdAt) &&
+        isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidWearLog(data, userId) {
+      return data.userId == userId &&
+        data.dateEpochDay is int &&
+        data.wornAtEpochMillis is int &&
+        (!('outfitNameSnapshot' in data) || (data.outfitNameSnapshot is string && data.outfitNameSnapshot.size() <= 120)) &&
+        (!('itemNamesSnapshotCsv' in data) || (data.itemNamesSnapshotCsv is string && data.itemNamesSnapshotCsv.size() <= 600)) &&
+        (!('occasion' in data) || (data.occasion is string && data.occasion.size() <= 60)) &&
+        isValidTimestampBound(data.createdAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /clothing_items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(itemId) &&
+          incoming().keys().hasAll(['userId', 'name', 'categoryGroup', 'subcategory', 'quantity', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'categoryGroup', 'subcategory', 'quantity', 'color', 'brand', 'size',
+            'fabric', 'price', 'status', 'formality', 'storageLocation', 'wearCount', 'laundryCount',
+            'favorite', 'archived', 'careInstructions', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidClothingItem(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(itemId) &&
+          isValidClothingItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'userId', 'name', 'categoryGroup', 'subcategory', 'quantity', 'color', 'brand', 'size',
+            'fabric', 'price', 'status', 'formality', 'storageLocation', 'wearCount', 'laundryCount',
+            'favorite', 'archived', 'careInstructions', 'notes', 'updatedAtMillis', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /outfits/{outfitId} {
+        allow get: if isOwner(userId) && isValidId(outfitId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(outfitId) &&
+          incoming().keys().hasAll(['userId', 'name', 'occasion', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'occasion', 'formality', 'tagsCsv', 'favorite',
+            'wearCount', 'itemIds', 'notes', 'updatedAtMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidOutfit(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(outfitId) &&
+          isValidOutfit(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'userId', 'name', 'occasion', 'formality', 'tagsCsv', 'favorite',
+            'wearCount', 'itemIds', 'notes', 'updatedAtMillis', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(outfitId);
+      }
+
+      match /calendar_events/{eventId} {
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(eventId) &&
+          incoming().keys().hasAll(['userId', 'title', 'dateEpochDay', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'dateEpochDay', 'timeLabel', 'occasion',
+            'notes', 'updatedAtMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCalendarEvent(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(eventId) &&
+          isValidCalendarEvent(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'userId', 'title', 'dateEpochDay', 'timeLabel', 'occasion',
+            'notes', 'updatedAtMillis', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(eventId);
+      }
+
+      match /wear_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(logId) &&
+          incoming().keys().hasAll(['userId', 'dateEpochDay', 'wornAtEpochMillis', 'createdAt']) &&
+          incoming().keys().hasOnly([
+            'userId', 'dateEpochDay', 'wornAtEpochMillis', 'outfitNameSnapshot',
+            'itemNamesSnapshotCsv', 'occasion', 'createdAt'
+          ]) &&
+          isValidWearLog(incoming(), userId);
+        // Wear logs are immutable by design.
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile metadata scoped strictly under /users/{userId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "ClothingItem": {
+      "title": "ClothingItem",
+      "description": "Individual garment metadata synchronized privately for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "categoryGroup": { "type": "string" },
+        "subcategory": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "color": { "type": "string" },
+        "brand": { "type": "string" },
+        "size": { "type": "string" },
+        "fabric": { "type": "string" },
+        "price": { "type": "number" },
+        "status": { "type": "string" },
+        "formality": { "type": "string" },
+        "storageLocation": { "type": "string" },
+        "wearCount": { "type": "integer" },
+        "laundryCount": { "type": "integer" },
+        "favorite": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "careInstructions": { "type": "string" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "categoryGroup", "subcategory", "quantity", "status", "createdAt", "updatedAt"]
+    },
+    "Outfit": {
+      "title": "Outfit",
+      "description": "Saved outfit combination linking bounded clothing item IDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "occasion": { "type": "string" },
+        "formality": { "type": "string" },
+        "tagsCsv": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "wearCount": { "type": "integer" },
+        "itemIds": { "type": "array" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "occasion", "createdAt", "updatedAt"]
+    },
+    "CalendarEvent": {
+      "title": "CalendarEvent",
+      "description": "Scheduled wardrobe calendar event.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "dateEpochDay": { "type": "integer" },
+        "timeLabel": { "type": "string" },
+        "occasion": { "type": "string" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "dateEpochDay", "createdAt", "updatedAt"]
+    },
+    "WearLog": {
+      "title": "WearLog",
+      "description": "Immutable historical record of what was worn.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateEpochDay": { "type": "integer" },
+        "wornAtEpochMillis": { "type": "integer" },
+        "outfitNameSnapshot": { "type": "string" },
+        "itemNamesSnapshotCsv": { "type": "string" },
+        "occasion": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateEpochDay", "wornAtEpochMillis", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "Owner profile document" },
+    "/users/{userId}/clothing_items/{itemId}": { "schema": "ClothingItem", "description": "Private user clothing inventory" },
+    "/users/{userId}/outfits/{outfitId}": { "schema": "Outfit", "description": "Private saved outfits" },
+    "/users/{userId}/calendar_events/{eventId}": { "schema": "CalendarEvent", "description": "Private planned events" },
+    "/users/{userId}/wear_logs/{logId}": { "schema": "WearLog", "description": "Immutable wear history logs" }
+  }
+}
