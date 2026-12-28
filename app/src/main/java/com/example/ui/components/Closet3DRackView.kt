@@ -47,6 +47,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -91,6 +97,9 @@ fun Closet3DRackView(
     val density = LocalDensity.current.density
     var flippedItemId by remember { mutableStateOf<String?>(null) }
     var drapePhotoIn3D by remember { mutableStateOf(true) }
+    var extraction by remember { mutableStateOf<GarmentExtraction?>(null) }
+    var isLifted by remember { mutableStateOf(false) }
+    val garmentCoordinates = remember { mutableMapOf<String, LayoutCoordinates>() }
 
     // Reset flip card whenever active garment scrolls away
     LaunchedEffect(pagerState.currentPage) {
@@ -237,10 +246,19 @@ fun Closet3DRackView(
                             translationX = translateX
                         }
                         .clickable {
-                            if (isCentered) {
-                                flippedItemId = if (isFlipped) null else item.id
-                            } else {
+                            if (!isCentered) {
                                 scope.launch { pagerState.animateScrollToPage(page) }
+                            } else if (isFlipped) {
+                                flippedItemId = null
+                            } else if (extraction == null && !pagerState.isScrollInProgress) {
+                                val coordinates = garmentCoordinates[item.id]
+                                if (coordinates != null && coordinates.isAttached) {
+                                    isLifted = false
+                                    extraction = GarmentExtraction(
+                                        itemId = item.id,
+                                        source = Rect(coordinates.positionOnScreen(), coordinates.size.toSize()),
+                                    )
+                                }
                             }
                         },
                     contentAlignment = Alignment.TopCenter,
@@ -259,7 +277,10 @@ fun Closet3DRackView(
                             lightShift = (rawOffset * 0.42f).coerceIn(-0.45f, 0.45f),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(bottom = 12.dp),
+                                .padding(bottom = 12.dp)
+                                .onGloballyPositioned { garmentCoordinates[item.id] = it }
+                                // The rack copy is hidden while the garment is out.
+                                .alpha(if (isLifted && extraction?.itemId == item.id) 0f else 1f),
                         )
                     } else {
                         // Back Face (flipped 180°): Luxury Spec Tag Card
@@ -334,7 +355,7 @@ fun Closet3DRackView(
 
         // Scroll hint & rail index dots indicator
         Text(
-            text = "${pagerState.currentPage + 1} / ${items.size}  ·  Swipe rail · Tap to flip tag",
+            text = "${pagerState.currentPage + 1} / ${items.size}  ·  Swipe rail · Tap to take out",
             style = MaterialTheme.typography.labelMedium,
             color = LocalWardrobeColors.current.subtleText,
         )
@@ -470,6 +491,21 @@ fun Closet3DRackView(
                     }
                 }
             }
+        }
+    }
+
+    extraction?.let { active ->
+        val item = items.firstOrNull { it.id == active.itemId }
+        if (item == null) {
+            extraction = null
+        } else {
+            GarmentExtractionOverlay(
+                item = item,
+                source = active.source,
+                drapePhotoIn3D = drapePhotoIn3D,
+                onLiftedChange = { isLifted = it },
+                onDismissed = { extraction = null },
+            )
         }
     }
 }

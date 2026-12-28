@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,12 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -66,17 +69,27 @@ fun GarmentRackVisual(
     previewBitmap: Bitmap? = null,
     drapePhotoIn3D: Boolean = true,
     lightShift: Float = 0f,
+    // Animation hooks. They are read while drawing, so changing them does not recompose.
+    garmentSway: () -> Float = { 0f },
+    floorShadowAlpha: () -> Float = { 1f },
+    onImageReady: () -> Unit = {},
 ) {
     val fileExists = !imagePath.isNullOrBlank() && File(imagePath).exists()
     val hasPhotoSource = previewBitmap != null || fileExists
 
     // Decode local photo asynchronously when draping inside the 3D Canvas silhouette
-    val loadedFileBitmap by produceState<ImageBitmap?>(initialValue = null, imagePath, drapePhotoIn3D) {
+    val cacheKey = if (fileExists) "$imagePath:${File(imagePath!!).lastModified()}" else null
+    val loadedFileBitmap by produceState<ImageBitmap?>(
+        initialValue = cacheKey?.takeIf { drapePhotoIn3D }?.let { drapeCache.get(it) },
+        imagePath,
+        drapePhotoIn3D,
+    ) {
         value = if (previewBitmap == null && fileExists && drapePhotoIn3D) {
-            withContext(Dispatchers.IO) {
+            cacheKey?.let { drapeCache.get(it) } ?: withContext(Dispatchers.IO) {
                 try {
                     val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
                     BitmapFactory.decodeFile(imagePath, opts)?.asImageBitmap()
+                        ?.also { decoded -> cacheKey?.let { drapeCache.put(it, decoded) } }
                 } catch (_: Exception) {
                     null
                 }
@@ -116,6 +129,11 @@ fun GarmentRackVisual(
     val isFootwear = sub.contains("footwear") || sub.contains("shoe") || sub.contains("sneaker") || sub.contains("boot")
     val showRawPhotoCard = hasPhotoSource && !drapePhotoIn3D
 
+    val waitingForDrape = drapePhotoIn3D && previewBitmap == null && fileExists && drapeImage == null
+    LaunchedEffect(showRawPhotoCard, waitingForDrape) {
+        if (!showRawPhotoCard && !waitingForDrape) onImageReady()
+    }
+
     Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawHangerHookAndBar(
@@ -126,14 +144,17 @@ fun GarmentRackVisual(
                 shadow = metalShadow,
             )
             if (!showRawPhotoCard) {
-                drawTexturedGarment(
-                    group = categoryGroup,
-                    subcategory = sub,
-                    base = baseColor,
-                    weaveBrush = weaveBrush,
-                    drapePhoto = drapeImage,
-                    lightShift = lightShift,
-                )
+                swayed(garmentSway()) {
+                    drawTexturedGarment(
+                        group = categoryGroup,
+                        subcategory = sub,
+                        base = baseColor,
+                        weaveBrush = weaveBrush,
+                        drapePhoto = drapeImage,
+                        lightShift = lightShift,
+                        floorShadowAlpha = floorShadowAlpha(),
+                    )
+                }
             }
         }
 
@@ -146,13 +167,37 @@ fun GarmentRackVisual(
                 model = model,
                 contentDescription = contentDescription,
                 contentScale = if (isPngCutout) ContentScale.Fit else ContentScale.Crop,
+                onSuccess = { onImageReady() },
+                onError = { onImageReady() },
                 modifier = Modifier
                     .fillMaxSize()
+                    .drawWithContent { swayed(garmentSway()) { this@drawWithContent.drawContent() } }
                     .padding(top = 56.dp, start = 18.dp, end = 18.dp, bottom = 18.dp)
                     .then(if (isPngCutout) Modifier else Modifier.clip(RoundedCornerShape(16.dp))),
             )
         }
     }
+}
+
+/** Decoded drape photos, so a second copy of a garment can draw its photo on the first frame. */
+private val drapeCache = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
+/** Shears everything below the hanger shoulders, so the hem trails like hanging cloth. */
+private inline fun DrawScope.swayed(amount: Float, block: DrawScope.() -> Unit) {
+    if (amount == 0f) {
+        block()
+        return
+    }
+    val pivotY = size.height * 0.2f
+    val canvas = drawContext.canvas
+    canvas.save()
+    canvas.translate(0f, pivotY)
+    canvas.skew(amount, 0f)
+    canvas.translate(0f, -pivotY)
+    block()
+    canvas.restore()
 }
 
 private fun DrawScope.drawHangerHookAndBar(
@@ -247,6 +292,7 @@ private fun DrawScope.drawTexturedGarment(
     weaveBrush: ShaderBrush,
     drapePhoto: ImageBitmap?,
     lightShift: Float,
+    floorShadowAlpha: Float,
 ) {
     val w = size.width
     val h = size.height
@@ -276,7 +322,7 @@ private fun DrawScope.drawTexturedGarment(
     // Soft floating floor shadow beneath garment
     drawOval(
         brush = Brush.radialGradient(
-            colors = listOf(Color.Black.copy(alpha = 0.44f), Color.Transparent),
+            colors = listOf(Color.Black.copy(alpha = 0.44f * floorShadowAlpha), Color.Transparent),
             center = Offset(cx, h * 0.90f),
             radius = w * 0.36f,
         ),
